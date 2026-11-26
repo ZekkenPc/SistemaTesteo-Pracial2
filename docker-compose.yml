@@ -1,0 +1,78 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-app123}
+      POSTGRES_DB: appdb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d appdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://app:${POSTGRES_PASSWORD:-app123}@postgres:5432/appdb
+      JWT_SECRET: ${JWT_SECRET:-dev-secret}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin123!}
+      OTEL_SERVICE_NAME: users-api
+      # El collector corre en la red del host (para medir la red real del servidor)
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://host.docker.internal:4318
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  openobserve:
+    image: public.ecr.aws/zinclabs/openobserve:latest
+    environment:
+      ZO_ROOT_USER_EMAIL: ${OO_USER:-admin@example.com}
+      ZO_ROOT_USER_PASSWORD: ${OO_PASSWORD:-Admin12345}
+      ZO_DATA_DIR: /data
+    ports:
+      - "5080:5080"
+    volumes:
+      - oodata:/data
+    restart: unless-stopped
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.116.1
+    network_mode: host
+    command: ["--config=/etc/otelcol/config.yaml"]
+    environment:
+      OO_AUTH: ${OO_AUTH:-}
+    volumes:
+      - ./otel/collector-config.yaml:/etc/otelcol/config.yaml:ro
+      - /:/hostfs:ro
+    depends_on:
+      - openobserve
+    restart: unless-stopped
+
+  # Temperatura (si el servidor expone sensores) y ancho de banda en bytes/s
+  host-extras:
+    build: ./otel/host-extras
+    network_mode: host
+    depends_on:
+      - otel-collector
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  oodata:

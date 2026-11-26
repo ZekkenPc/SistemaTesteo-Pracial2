@@ -1,0 +1,77 @@
+:root {
+  --ink: #1b2a41;
+  --ink-soft: #55627a;
+  --paper: #f4f6f8;
+  --surface: #ffffff;
+  --line: #d9dee6;
+  --accent: #2f5bea;
+  --accent-ink: #ffffff;
+  --danger: #b3261e;
+  --ok: #2e7d5b;
+  --radius: 6px;
+  font-family: 'Public Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box; }
+body { margin: 0; line-height: 1.5; }
+h1, h2, h3 { margin: 0; line-height: 1.2; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.status { padding: 2rem; color: var(--ink-soft); }
+.error { color: var(--danger); background: #fbeceb; border-left: 3px solid var(--danger); padding: .6rem .8rem; margin: .5rem 0; }
+
+/* Botones */
+.btn { font: inherit; font-weight: 600; padding: .5rem .9rem; border-radius: var(--radius); border: 1px solid transparent; cursor: pointer; background: none; color: var(--ink); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover:not(:disabled) { background: #2449c4; }
+.btn.ghost { border-color: var(--line); background: var(--surface); }
+.btn.ghost:hover:not(:disabled) { border-color: var(--ink-soft); }
+.btn.danger { color: var(--danger); border-color: var(--line); background: var(--surface); }
+.btn.danger.solid { background: var(--danger); color: #fff; border-color: var(--danger); }
+
+/* Formularios */
+label { display: flex; flex-direction: column; gap: .3rem; font-weight: 600; font-size: .9rem; margin-bottom: 1rem; }
+input, select { font: inherit; font-weight: 400; padding: .55rem .7rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); }
+
+/* Login */
+.login { min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; }
+.login-side { background: var(--ink); color: #eef1f6; padding: 4rem; display: flex; flex-direction: column; justify-content: flex-end; gap: 1rem; }
+.login-side h1 { font-size: 2.6rem; font-weight: 700; letter-spacing: -.02em; }
+.login-side p { max-width: 32ch; color: #b8c2d4; margin: 0; }
+.login-form { padding: 4rem; display: flex; flex-direction: column; justify-content: center; max-width: 420px; width: 100%; margin: 0 auto; }
+.login-form h2 { margin-bottom: 1.5rem; font-size: 1.5rem; }
+
+/* App */
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: .8rem 2rem; background: var(--surface); border-bottom: 1px solid var(--line); gap: 1rem; flex-wrap: wrap; }
+.brand { font-size: 1.05rem; }
+.session { display: flex; align-items: center; gap: 1rem; color: var(--ink-soft); font-size: .9rem; }
+.content { max-width: 960px; margin: 0 auto; padding: 2rem; }
+.section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; }
+.section-head h2 { font-size: 1.4rem; }
+
+/* Tabla */
+.table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .75rem 1rem; border-bottom: 1px solid var(--line); }
+th { font-size: .85rem; color: var(--ink-soft); font-weight: 600; background: #fafbfc; }
+tr:last-child td { border-bottom: none; }
+.actions { display: flex; gap: .5rem; justify-content: flex-end; }
+.badge { padding: .15rem .55rem; border-radius: 999px; font-size: .8rem; font-weight: 600; }
+.badge.admin { background: #e3eafd; color: #2449c4; }
+.badge.user { background: #e6f2ec; color: var(--ok); }
+
+/* Modales */
+.overlay { position: fixed; inset: 0; background: rgba(27, 42, 65, .55); display: grid; place-items: center; padding: 1rem; }
+.modal { background: var(--surface); border-radius: var(--radius); padding: 1.75rem; width: 100%; max-width: 440px; }
+.modal h3 { margin-bottom: 1rem; font-size: 1.2rem; }
+.modal-actions { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1rem; }
+
+@media (max-width: 760px) {
+  .login { grid-template-columns: 1fr; }
+  .login-side { padding: 2rem; min-height: 30vh; }
+  .login-form { padding: 2rem; }
+  .content { padding: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

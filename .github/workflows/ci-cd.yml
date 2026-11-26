@@ -1,0 +1,153 @@
+name: CI/CD
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+env:
+  OO_URL: ${{ secrets.OO_URL }}
+  OO_USER: ${{ secrets.OO_USER }}
+  OO_PASSWORD: ${{ secrets.OO_PASSWORD }}
+
+jobs:
+  # ---------------------------------------------------------------
+  # 1) Pruebas: levanta la app y ejecuta Playwright (API + interfaz)
+  # ---------------------------------------------------------------
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Levantar aplicación (postgres, backend, frontend)
+        run: docker compose up -d --build postgres backend frontend
+
+      - name: Esperar a que la API responda
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf http://localhost/api/health > /dev/null; then echo "API lista"; exit 0; fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Instalar Playwright
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Ejecutar pruebas Playwright
+        id: pw
+        working-directory: e2e
+        env:
+          BASE_URL: http://localhost
+        run: npx playwright test
+
+      - name: Guardar reporte de Playwright
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          retention-days: 14
+
+      - name: Registrar resultado de pruebas en OpenObserve
+        if: always() && env.OO_URL != ''
+        env:
+          STATUS: ${{ steps.pw.outcome == 'success' && 'success' || 'failure' }}
+        run: |
+          jq -n \
+            --arg event_type "test_run" \
+            --arg status "$STATUS" \
+            --arg commit "$GITHUB_SHA" \
+            --arg branch "$GITHUB_REF_NAME" \
+            --arg actor "$GITHUB_ACTOR" \
+            --arg workflow "$GITHUB_WORKFLOW" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg run_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            '[{event_type:$event_type,status:$status,commit:$commit,branch:$branch,actor:$actor,workflow:$workflow,run_id:$run_id,run_url:$run_url}]' \
+          | curl -sS --max-time 20 -u "$OO_USER:$OO_PASSWORD" \
+              -H 'Content-Type: application/json' -d @- \
+              "$OO_URL/api/default/ci_cd_events/_json" || echo "No se pudo registrar en OpenObserve"
+
+  # ---------------------------------------------------------------
+  # 2) Despliegue: solo si las pruebas pasaron y la rama es main.
+  #    Si 'test' falla, este job no se ejecuta y nunca se abre SSH.
+  # ---------------------------------------------------------------
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generar .env de producción
+        env:
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          {
+            echo "POSTGRES_PASSWORD=$POSTGRES_PASSWORD"
+            echo "JWT_SECRET=$JWT_SECRET"
+            echo "ADMIN_EMAIL=$ADMIN_EMAIL"
+            echo "ADMIN_PASSWORD=$ADMIN_PASSWORD"
+            echo "OO_USER=$OO_USER"
+            echo "OO_PASSWORD=$OO_PASSWORD"
+            echo "OO_AUTH=$(printf '%s:%s' "$OO_USER" "$OO_PASSWORD" | base64 -w0)"
+          } > .env
+
+      - name: Configurar SSH
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$EC2_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$EC2_HOST" >> ~/.ssh/known_hosts
+
+      - name: Copiar proyecto a EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          rsync -az --delete \
+            --exclude '.git' --exclude 'node_modules' --exclude 'e2e' \
+            ./ "$EC2_USER@$EC2_HOST:~/app/"
+
+      - name: Actualizar contenedores en EC2
+        env:
+          EC2_HOST: ${{ secrets.EC2_HOST }}
+          EC2_USER: ${{ secrets.EC2_USER }}
+        run: |
+          ssh "$EC2_USER@$EC2_HOST" "cd ~/app && docker compose up -d --build && docker image prune -f"
+
+      - name: Registrar despliegue en OpenObserve
+        if: always() && env.OO_URL != ''
+        env:
+          STATUS: ${{ job.status }}
+        run: |
+          jq -n \
+            --arg event_type "deployment" \
+            --arg status "$STATUS" \
+            --arg commit "$GITHUB_SHA" \
+            --arg branch "$GITHUB_REF_NAME" \
+            --arg actor "$GITHUB_ACTOR" \
+            --arg workflow "$GITHUB_WORKFLOW" \
+            --arg run_id "$GITHUB_RUN_ID" \
+            --arg run_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            '[{event_type:$event_type,status:$status,commit:$commit,branch:$branch,actor:$actor,workflow:$workflow,run_id:$run_id,run_url:$run_url}]' \
+          | curl -sS --max-time 20 -u "$OO_USER:$OO_PASSWORD" \
+              -H 'Content-Type: application/json' -d @- \
+              "$OO_URL/api/default/ci_cd_events/_json" || echo "No se pudo registrar en OpenObserve"
