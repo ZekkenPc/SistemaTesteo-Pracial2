@@ -16,6 +16,7 @@ services:
 
   backend:
     build: ./backend
+    image: ${IMAGE_PREFIX:-proyecto}-backend:${IMAGE_TAG:-local}
     environment:
       PORT: 3000
       DATABASE_URL: postgres://app:${POSTGRES_PASSWORD:-app123}@postgres:5432/appdb
@@ -34,6 +35,7 @@ services:
 
   frontend:
     build: ./frontend
+    image: ${IMAGE_PREFIX:-proyecto}-frontend:${IMAGE_TAG:-local}
     ports:
       - "80:80"
     depends_on:
@@ -68,6 +70,7 @@ services:
   # Temperatura (si el servidor expone sensores) y ancho de banda en bytes/s
   host-extras:
     build: ./otel/host-extras
+    image: ${IMAGE_PREFIX:-proyecto}-host-extras:${IMAGE_TAG:-local}
     network_mode: host
     depends_on:
       - otel-collector
