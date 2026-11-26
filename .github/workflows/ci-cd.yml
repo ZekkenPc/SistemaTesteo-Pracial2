@@ -79,11 +79,44 @@ jobs:
               "$OO_URL/api/default/ci_cd_events/_json" || echo "No se pudo registrar en OpenObserve"
 
   # ---------------------------------------------------------------
-  # 2) Despliegue: solo si las pruebas pasaron y la rama es main.
+  # 2) Construcción de imágenes en GitHub (no en la EC2) y publicación en GHCR.
+  #    Solo corre si las pruebas pasaron.
+  # ---------------------------------------------------------------
+  build-push:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Iniciar sesión en GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Construir y publicar imágenes
+        run: |
+          PREFIX="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker build -t "$PREFIX-backend:$GITHUB_SHA" ./backend
+          docker build -t "$PREFIX-frontend:$GITHUB_SHA" ./frontend
+          docker build -t "$PREFIX-host-extras:$GITHUB_SHA" ./otel/host-extras
+          docker push "$PREFIX-backend:$GITHUB_SHA"
+          docker push "$PREFIX-frontend:$GITHUB_SHA"
+          docker push "$PREFIX-host-extras:$GITHUB_SHA"
+
+  # ---------------------------------------------------------------
+  # 3) Despliegue: solo si las pruebas pasaron y la rama es main.
   #    Si 'test' falla, este job no se ejecuta y nunca se abre SSH.
   # ---------------------------------------------------------------
   deploy:
-    needs: test
+    needs: [test, build-push]
+    permissions:
+      contents: read
+      packages: read
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -105,6 +138,8 @@ jobs:
             echo "OO_USER=$OO_USER"
             echo "OO_PASSWORD=$OO_PASSWORD"
             echo "OO_AUTH=$(printf '%s:%s' "$OO_USER" "$OO_PASSWORD" | base64 -w0)"
+            echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}"
+            echo "IMAGE_TAG=$GITHUB_SHA"
           } > .env
 
       - name: Configurar SSH
@@ -130,8 +165,11 @@ jobs:
         env:
           EC2_HOST: ${{ secrets.EC2_HOST }}
           EC2_USER: ${{ secrets.EC2_USER }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ssh "$EC2_USER@$EC2_HOST" "cd ~/app && docker compose build backend && docker compose build frontend && docker compose build host-extras && docker compose up -d && docker image prune -f"
+          echo "$GH_TOKEN" | ssh "$EC2_USER@$EC2_HOST" "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin"
+          ssh "$EC2_USER@$EC2_HOST" "cd ~/app && docker compose pull backend frontend host-extras && docker compose up -d --no-build && docker image prune -f"
+
       - name: Registrar despliegue en OpenObserve
         if: always() && env.OO_URL != ''
         env:
