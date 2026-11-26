@@ -12,11 +12,10 @@ async function login(page: Page, email = ADMIN.email, password = ADMIN.password)
   await page.getByRole('button', { name: 'Iniciar sesión' }).click();
 }
 
-test.describe('Interfaz: login', () => {
-  test('muestra el formulario de login', async ({ page }) => {
-    await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Iniciar sesión' })).toBeVisible();
-  });
+test('muestra el formulario de login', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Iniciar sesión ERROR' })).toBeVisible();
+});
 
   test('credenciales incorrectas muestran un error', async ({ page }) => {
     await login(page, ADMIN.email, 'incorrecta');
